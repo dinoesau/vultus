@@ -95,7 +95,7 @@ export const DEMO_LOAD_ERROR_MESSAGE = "Could not load demo. Try again" as const
 
 export type DemoDomError = { readonly kind: "DemoDomError" };
 
-export type DemoPresentableError = DemoLoadError | DemoImageError | DemoDomError;
+export type DemoPresentableError = DemoLoadError | DemoImageError | DemoDomError | DemoResultLoadError;
 
 /**
  * Mapper total del Err demo al mensaje visible. Un solo literal para los
@@ -196,6 +196,188 @@ export async function blobsToFiles(
     value: {
       fileA: new File([blobA], demoFileName("a", mimeA), { type: mimeA }),
       fileB: new File([blobB], demoFileName("b", mimeB), { type: mimeB }),
+    },
+  };
+}
+
+// Resultado demo pre-ejecutado (#193): las 8 piezas reales del assemble CPU
+// servidas como estáticos, sin job ni TTL. Mismo railway total que el par
+// de imágenes: magic por contenido, nunca por `Blob.type` ni Content-Type
+// del host; el presentador mapea al literal único ya existente.
+export const DEMO_RESULT_PATHS = {
+  uvA: "/demo/result-demo/demo-uv-a.png",
+  uvB: "/demo/result-demo/demo-uv-b.png",
+  meshA: "/demo/result-demo/demo-mesh-a.glb",
+  meshB: "/demo/result-demo/demo-mesh-b.glb",
+  pbrA: "/demo/result-demo/demo-pbr-a.png",
+  pbrB: "/demo/result-demo/demo-pbr-b.png",
+  renderA: "/demo/result-demo/demo-render-a.png",
+  renderB: "/demo/result-demo/demo-render-b.png",
+} as const;
+
+export type DemoResultPaths = typeof DEMO_RESULT_PATHS;
+
+export type DemoResultPiece =
+  | "uvA"
+  | "uvB"
+  | "meshA"
+  | "meshB"
+  | "pbrA"
+  | "pbrB"
+  | "renderA"
+  | "renderB";
+
+export interface DemoResultBlobs {
+  readonly uvA: Blob;
+  readonly uvB: Blob;
+  readonly meshA: Blob;
+  readonly meshB: Blob;
+  readonly pbrA: Blob;
+  readonly pbrB: Blob;
+  readonly renderA: Blob;
+  readonly renderB: Blob;
+}
+
+export type DemoResultLoadError = {
+  readonly kind: "DemoResultLoadFailed";
+  readonly piece: DemoResultPiece;
+  readonly detail: "network" | "status" | "blob-transport" | "blob-invalid";
+  readonly status?: number;
+};
+
+// Orden canónico de las piezas (espejo del zip-8): ante doble fallo gana
+// la primera en este orden, igual que el slot `a` gana en loadDemoBlobs.
+const DEMO_RESULT_ORDER: readonly DemoResultPiece[] = [
+  "uvA",
+  "uvB",
+  "meshA",
+  "meshB",
+  "pbrA",
+  "pbrB",
+  "renderA",
+  "renderB",
+];
+
+const GLTF_MAGIC = [0x67, 0x6c, 0x54, 0x46] as const;
+const GLB_VERSION = 2;
+
+function hasPrefixU8(bytes: Uint8Array, magic: readonly number[]): boolean {
+  if (bytes.length < magic.length) return false;
+  return magic.every((byte, i) => bytes[i] === byte);
+}
+
+async function headBytes(raw: Blob, n: number): Promise<Uint8Array | null> {
+  try {
+    return new Uint8Array(await raw.slice(0, n).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/** Valida un PNG de resultado por magic. Total, nunca lanza. */
+export async function isResultPng(raw: Blob): Promise<boolean> {
+  if (raw.size === 0) return false;
+  const head = await headBytes(raw, 8);
+  if (head === null) return false;
+  return hasPrefixU8(head, PNG_MAGIC);
+}
+
+/** Valida un GLB de resultado por magic glTF + versión 2 + total exacto. Total, nunca lanza. */
+export async function isResultGlb(raw: Blob): Promise<boolean> {
+  if (raw.size === 0) return false;
+  const head = await headBytes(raw, 12);
+  if (head === null || head.length < 12) return false;
+  if (!hasPrefixU8(head, GLTF_MAGIC)) return false;
+  const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  if (view.getUint32(4, true) !== GLB_VERSION) return false;
+  return view.getUint32(8, true) === raw.size;
+}
+
+async function loadOneResult(
+  piece: DemoResultPiece,
+  url: string,
+  options: DemoLoadOptions,
+): Promise<Result<Blob, DemoResultLoadError>> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { signal: options.signal });
+    if (!res || typeof res.ok !== "boolean") {
+      return { ok: false, error: { kind: "DemoResultLoadFailed", piece, detail: "network" } };
+    }
+  } catch {
+    return { ok: false, error: { kind: "DemoResultLoadFailed", piece, detail: "network" } };
+  }
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: { kind: "DemoResultLoadFailed", piece, detail: "status", status: res.status },
+    };
+  }
+  let blob: Blob;
+  try {
+    blob = await res.blob();
+  } catch {
+    return { ok: false, error: { kind: "DemoResultLoadFailed", piece, detail: "blob-transport" } };
+  }
+  if (!(blob instanceof Blob)) {
+    return { ok: false, error: { kind: "DemoResultLoadFailed", piece, detail: "blob-invalid" } };
+  }
+  const valid = piece === "meshA" || piece === "meshB" ? await isResultGlb(blob) : await isResultPng(blob);
+  if (!valid) {
+    return { ok: false, error: { kind: "DemoResultLoadFailed", piece, detail: "blob-invalid" } };
+  }
+  return { ok: true, value: blob };
+}
+
+/**
+ * Carga el resultado demo estático en paralelo. Railway total: las 8 piezas
+ * llegan probadas (magic glTF v2 + total exacto, magic PNG) o llega un único
+ * Err clasificado por pieza. Nunca lanza.
+ */
+export async function loadDemoResult(
+  paths: DemoResultPaths,
+  options: DemoLoadOptions = {},
+): Promise<Result<DemoResultBlobs, DemoResultLoadError>> {
+  const found = await Promise.all(
+    DEMO_RESULT_ORDER.map((piece) => loadOneResult(piece, paths[piece], options)),
+  );
+  for (let i = 0; i < DEMO_RESULT_ORDER.length; i += 1) {
+    const parsed = found[i];
+    if (parsed !== undefined && !parsed.ok) return parsed;
+  }
+  const [uvA, uvB, meshA, meshB, pbrA, pbrB, renderA, renderB] = found;
+  if (
+    uvA === undefined ||
+    uvB === undefined ||
+    meshA === undefined ||
+    meshB === undefined ||
+    pbrA === undefined ||
+    pbrB === undefined ||
+    renderA === undefined ||
+    renderB === undefined ||
+    !uvA.ok ||
+    !uvB.ok ||
+    !meshA.ok ||
+    !meshB.ok ||
+    !pbrA.ok ||
+    !pbrB.ok ||
+    !renderA.ok ||
+    !renderB.ok
+  ) {
+    return { ok: false, error: { kind: "DemoResultLoadFailed", piece: "uvA", detail: "network" } };
+  }
+  return {
+    ok: true,
+    value: {
+      uvA: uvA.value,
+      uvB: uvB.value,
+      meshA: meshA.value,
+      meshB: meshB.value,
+      pbrA: pbrA.value,
+      pbrB: pbrB.value,
+      renderA: renderA.value,
+      renderB: renderB.value,
     },
   };
 }

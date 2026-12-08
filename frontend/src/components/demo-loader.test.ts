@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   DEMO_LOAD_ERROR_MESSAGE,
   DEMO_PATHS,
+  DEMO_RESULT_PATHS,
   blobsToFiles,
   demoFileName,
   demoImageToBlob,
   demoLoadErrorMessage,
   loadDemoBlobs,
+  loadDemoResult,
   parseDemoBlob,
   sniffDemoMime,
   type DemoImage,
@@ -200,7 +202,6 @@ describe("demo-loader: demoLoadErrorMessage literal único", () => {
   it("el literal es el mensaje visible exigible", () => {
     expect(DEMO_LOAD_ERROR_MESSAGE).toBe("Could not load demo. Try again");
   });
-
   it("todo detail de carga mapea al mismo literal", () => {
     expect(
       demoLoadErrorMessage({ kind: "DemoLoadFailed", which: "a", detail: "network" }),
@@ -221,5 +222,147 @@ describe("demo-loader: demoLoadErrorMessage literal único", () => {
       demoLoadErrorMessage({ kind: "InvalidDemoBlob", reason: "magic" }),
     ).toBe(DEMO_LOAD_ERROR_MESSAGE);
     expect(demoLoadErrorMessage({ kind: "DemoDomError" })).toBe(DEMO_LOAD_ERROR_MESSAGE);
+  });
+
+  it("fallo de resultado demo mapea al mismo literal", () => {
+    expect(
+      demoLoadErrorMessage({ kind: "DemoResultLoadFailed", piece: "meshA", detail: "blob-invalid" }),
+    ).toBe(DEMO_LOAD_ERROR_MESSAGE);
+    expect(
+      demoLoadErrorMessage({ kind: "DemoResultLoadFailed", piece: "uvA", detail: "network" }),
+    ).toBe(DEMO_LOAD_ERROR_MESSAGE);
+  });
+});
+
+// #193: resultado demo pre-ejecutado. Goldens literales construidos a mano
+// (misma fuente independiente que el test de assets: magic glTF/PNG del
+// dominio), solo conducta externa del loader: Ok con bytes sanos, Err
+// clasificado con magia rota / total descuadrado / red caída. Nunca lanza.
+const PNG_HEAD = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+
+function glbBlob(total: number, magic = [0x67, 0x6c, 0x54, 0x46]): Blob {
+  const bytes = new Uint8Array(total);
+  bytes.set(magic, 0);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, total, true);
+  return new Blob([bytes], { type: "model/gltf-binary" });
+}
+
+function resultFetch(
+  blobs: Record<string, Blob>,
+  statuses: Record<string, number> = {},
+): typeof fetch {
+  return (async (input: string): Promise<Response> => {
+    for (const [piece, url] of Object.entries(DEMO_RESULT_PATHS)) {
+      if (String(input).endsWith(url)) {
+        const status = statuses[piece] ?? 200;
+        if (status !== 200) return new Response("no", { status });
+        return new Response(blobs[piece] ?? new Blob([]));
+      }
+    }
+    return new Response("no", { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+function saneResultBlobs(): Record<string, Blob> {
+  return {
+    uvA: new Blob([PNG_HEAD], { type: "image/png" }),
+    uvB: new Blob([PNG_HEAD], { type: "image/png" }),
+    meshA: glbBlob(20),
+    meshB: glbBlob(24),
+    pbrA: new Blob([PNG_HEAD], { type: "image/png" }),
+    pbrB: new Blob([PNG_HEAD], { type: "image/png" }),
+    renderA: new Blob([PNG_HEAD], { type: "image/png" }),
+    renderB: new Blob([PNG_HEAD], { type: "image/png" }),
+  };
+}
+
+describe("demo-loader: loadDemoResult pre-ejecutado, nunca lanza", () => {
+  it("rutas del resultado: 8 piezas demo-* bajo /demo/result-demo/", () => {
+    expect(Object.entries(DEMO_RESULT_PATHS)).toHaveLength(8);
+    for (const [piece, url] of Object.entries(DEMO_RESULT_PATHS)) {
+      expect(url.startsWith("/demo/result-demo/demo-")).toBe(true);
+      if (piece.startsWith("mesh")) expect(url.endsWith(".glb")).toBe(true);
+      else expect(url.endsWith(".png")).toBe(true);
+    }
+  });
+
+  it("par ok: glTF v2 + PNG reales dan las 8 piezas", async () => {
+    const loaded = await loadDemoResult(DEMO_RESULT_PATHS, {
+      fetchImpl: resultFetch(saneResultBlobs()),
+    });
+    expect(loaded.ok).toBe(true);
+    if (loaded.ok) {
+      expect(loaded.value.meshA.size).toBe(20);
+      expect(loaded.value.meshB.size).toBe(24);
+      expect(loaded.value.uvA.size).toBeGreaterThan(0);
+      expect(loaded.value.renderB.size).toBeGreaterThan(0);
+    }
+    await expect(
+      loadDemoResult(DEMO_RESULT_PATHS, { fetchImpl: resultFetch(saneResultBlobs()) }),
+    ).resolves.toBeDefined();
+  });
+
+  it("magia rota en un GLB es blob-invalid con su pieza", async () => {
+    const blobs = saneResultBlobs();
+    blobs.meshA = glbBlob(20, [0x58, 0x58, 0x58, 0x58]);
+    const loaded = await loadDemoResult(DEMO_RESULT_PATHS, { fetchImpl: resultFetch(blobs) });
+    expect(loaded.ok).toBe(false);
+    if (!loaded.ok) {
+      expect(loaded.error.kind).toBe("DemoResultLoadFailed");
+      expect(loaded.error.piece).toBe("meshA");
+      expect(loaded.error.detail).toBe("blob-invalid");
+    }
+  });
+
+  it("total descuadrado en un GLB es blob-invalid, no network", async () => {
+    const bytes = new Uint8Array(20);
+    bytes.set([0x67, 0x6c, 0x54, 0x46], 0);
+    new DataView(bytes.buffer).setUint32(4, 2, true);
+    new DataView(bytes.buffer).setUint32(8, 9999, true);
+    const blobs = saneResultBlobs();
+    blobs.meshB = new Blob([bytes], { type: "model/gltf-binary" });
+    const loaded = await loadDemoResult(DEMO_RESULT_PATHS, { fetchImpl: resultFetch(blobs) });
+    expect(loaded.ok).toBe(false);
+    if (!loaded.ok) {
+      expect(loaded.error.piece).toBe("meshB");
+      expect(loaded.error.detail).toBe("blob-invalid");
+    }
+  });
+
+  it("PNG corrupto es blob-invalid con su pieza", async () => {
+    const blobs = saneResultBlobs();
+    blobs.uvA = new Blob(["hola"], { type: "image/png" });
+    const loaded = await loadDemoResult(DEMO_RESULT_PATHS, { fetchImpl: resultFetch(blobs) });
+    expect(loaded.ok).toBe(false);
+    if (!loaded.ok) {
+      expect(loaded.error.piece).toBe("uvA");
+      expect(loaded.error.detail).toBe("blob-invalid");
+    }
+  });
+
+  it("404 en una pieza es status con pieza y codigo", async () => {
+    const loaded = await loadDemoResult(DEMO_RESULT_PATHS, {
+      fetchImpl: resultFetch(saneResultBlobs(), { pbrB: 404 }),
+    });
+    expect(loaded.ok).toBe(false);
+    if (!loaded.ok) {
+      expect(loaded.error.piece).toBe("pbrB");
+      expect(loaded.error.detail).toBe("status");
+      expect(loaded.error.status).toBe(404);
+    }
+  });
+
+  it("red caida es network sin lanzar", async () => {
+    const downFetch = (async (): Promise<Response> => {
+      throw new Error("down");
+    }) as unknown as typeof fetch;
+    const loaded = await loadDemoResult(DEMO_RESULT_PATHS, { fetchImpl: downFetch });
+    expect(loaded.ok).toBe(false);
+    if (!loaded.ok) expect(loaded.error.detail).toBe("network");
+    await expect(
+      loadDemoResult(DEMO_RESULT_PATHS, { fetchImpl: downFetch }),
+    ).resolves.toBeDefined();
   });
 });

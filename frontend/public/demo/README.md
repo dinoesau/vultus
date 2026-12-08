@@ -18,3 +18,30 @@ procedencia, no gates.
 
 Both pass `ImageBytes::parse` (magic `FF D8 FF`, well under `MAX_IMAGE_BYTES` 8 MiB).
 Photo credit for slot B must stay visible wherever the demo is labeled.
+
+# Demo result (pre-ejecutado #193)
+
+One-click "Load demo" also paints the pre-executed result instantly: same 8
+canonical pieces the CPU assemble (`build_personalized_glb` + `build_result_zip`)
+produces, served as static assets. No job, no TTL, no backend.
+
+Source: real executed job `bc741823-50ca-4ad4-920b-742edbce6f7a` (`done`).
+
+| Piece | File | Bytes |
+|---|---|---|
+| UV A/B | `demo-uv-a.png` / `demo-uv-b.png` | 512x512 PNG, 291991 / 283507 |
+| mesh A/B | `demo-mesh-a.glb` / `demo-mesh-b.glb` | glTF v2, total exacto, 745424 / 736940 |
+| PBR A/B | `demo-pbr-a.png` / `demo-pbr-b.png` | 512x512 PNG, 291991 / 283507 |
+| render A/B | `demo-render-a.png` / `demo-render-b.png` | 512x512 PNG, 205282 / 192841 |
+
+Total ~3.0 MiB, under the 4 MiB budget.
+
+Notes:
+
+- `uv_*` and `pbr_*` share bytes (same sha): documented duplicate of skin
+  (placeholder until real roughness/metalness), not an artifact to replicate.
+- `render_*` are the frontal 512 renders (ADR-012), painted nowhere: only the
+  UV panels + the 3D viewer paint; renders travel inside the client-built zip.
+- Enforced (magic `glTF` v2 + exact total, magic `89 50 4E…`, 512x512,
+  4 MiB budget) by `src/components/demo-assets.test.ts` + the
+  `loadDemoResult` cases in `src/components/demo-loader.test.ts`.

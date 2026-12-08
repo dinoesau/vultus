@@ -68,12 +68,14 @@
     checkLightProbes,
     checkStudioLights,
     describeErrorCause,
+    describeReceivedKind,
     isStaleGen,
     parseGenToken,
     parseStudioBackground,
     resolveSkinColorHex,
     viewerCancelledMessage,
     viewerErrorStatus,
+    viewerInvalidDetailMessage,
     viewerParseErrorMessage,
     viewerStatusMessage,
     viewerWebglErrorMessage,
@@ -302,24 +304,50 @@
     readonly gen?: unknown;
   }
 
-  type ViewerDetailError = { readonly kind: "InvalidViewerDetail" };
+  type ViewerDetailError = {
+    readonly kind: "InvalidViewerDetail";
+    readonly field: string;
+    readonly received: string;
+    readonly gen: number | null;
+  };
 
   // Parse propio Result: sin casts fuera del dominio, detalle roto es Err.
   // Construccion inmutable: el valor se crea en una sola expresion, sin reasignacion.
   function parseViewerDetail(raw: unknown): Result<ViewerDetail, ViewerDetailError> {
-    if (!isRecord(raw)) return { ok: false, error: { kind: "InvalidViewerDetail" } };
+    if (!isRecord(raw)) {
+      return {
+        ok: false,
+        error: { kind: "InvalidViewerDetail", field: "detail", received: describeReceivedKind(raw), gen: null },
+      };
+    }
+    const gen = parseGenToken(raw["gen"] ?? null);
     const meshA = raw["meshA"];
     const meshB = raw["meshB"];
-    if (!isBlob(meshA) || !isBlob(meshB)) {
-      return { ok: false, error: { kind: "InvalidViewerDetail" } };
+    if (!isBlob(meshA)) {
+      return {
+        ok: false,
+        error: { kind: "InvalidViewerDetail", field: "meshA", received: describeReceivedKind(meshA), gen },
+      };
+    }
+    if (!isBlob(meshB)) {
+      return {
+        ok: false,
+        error: { kind: "InvalidViewerDetail", field: "meshB", received: describeReceivedKind(meshB), gen },
+      };
     }
     const pbrA = raw["pbrA"];
     const pbrB = raw["pbrB"];
     if (pbrA !== undefined && !isBlob(pbrA)) {
-      return { ok: false, error: { kind: "InvalidViewerDetail" } };
+      return {
+        ok: false,
+        error: { kind: "InvalidViewerDetail", field: "pbrA", received: describeReceivedKind(pbrA), gen },
+      };
     }
     if (pbrB !== undefined && !isBlob(pbrB)) {
-      return { ok: false, error: { kind: "InvalidViewerDetail" } };
+      return {
+        ok: false,
+        error: { kind: "InvalidViewerDetail", field: "pbrB", received: describeReceivedKind(pbrB), gen },
+      };
     }
     return {
       ok: true,
@@ -376,7 +404,9 @@
   window.addEventListener("vultus:meshes", (ev) => {
     const parsed = readDetail(ev);
     if (!parsed.ok) {
-      setStatus(viewerStatusMessage("invalid"));
+      // S5b (#193): detail roto es wiring, no bytes: diagnostico con campo
+      // + recibido + gen sin culpar al zip; retorno antes de blob:/loadGlbs.
+      setStatus(viewerInvalidDetailMessage(parsed.error));
       return;
     }
     const detail = parsed.value;

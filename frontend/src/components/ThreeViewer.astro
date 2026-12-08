@@ -225,8 +225,8 @@
       0.1,
       100,
     );
-    camera.position.set(0, 0.2, 3.2);
-    camera.lookAt(0, 0, 0);
+    camera.position.set(0, 0.0, 0.4);
+    camera.lookAt(0, -0.03, 0);
     return camera;
   }
 
@@ -492,11 +492,17 @@
       fallback.color.set(resolveSkinColorHex(true));
     }
     // Ojos preservados por indice de material/primitiva: no se toca ningun
-    // material existente, sin filtro por nombre de nodo.
+    // material existente, sin filtro por nombre de nodo. Solo se baja el
+    // reflejo ambiente (RoomEnvironment): con IBL a 1.0 la piel sale foco.
+    const toneDown = (mat: unknown): void => {
+      if (mat instanceof THREE.MeshStandardMaterial) mat.envMapIntensity = 0.3;
+    };
+    toneDown(fallback);
     model.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
       const current = node.material;
       if (Array.isArray(current)) {
+        for (const entry of current) toneDown(entry);
         if (current.length === 0) {
           node.material = fallback;
           return;
@@ -512,7 +518,10 @@
         node.material = current.map((entry) => (entry ? entry : fallback));
         return;
       }
-      if (current) return;
+      if (current) {
+        toneDown(current);
+        return;
+      }
       node.material = fallback;
     });
     // Fases WebGL con GLB ya parseado: cualquier fallo aqui es visor no

@@ -27,9 +27,9 @@ export interface StudioLight {
 // Trio canonico: clave calida frontal, relleno lateral y recorte trasero.
 // Intensidades en (0, 3]: volumen visible sin quemar la piel.
 export const STUDIO_LIGHTS: readonly StudioLight[] = [
-  { kind: "key", colorHex: 0xffffff, intensity: 1.6, position: [2, 3, 4] },
-  { kind: "fill", colorHex: 0xfff2e6, intensity: 0.7, position: [-3, 1, 2] },
-  { kind: "rim", colorHex: 0xffffff, intensity: 0.9, position: [0, 2, -4] },
+  { kind: "key", colorHex: 0xffffff, intensity: 0.85, position: [2, 3, 4] },
+  { kind: "fill", colorHex: 0xfff2e6, intensity: 0.35, position: [-3, 1, 2] },
+  { kind: "rim", colorHex: 0xffffff, intensity: 0.45, position: [0, 2, -4] },
 ] as const;
 
 // Piel PBR real: solo albedo + rugosidad, sin emisivo ni metal invertido.

@@ -46,6 +46,21 @@ describe("Story-177: canvas WebGL dedicado sin contexto 2D previo", () => {
     expect(src.includes("node.name")).toBe(false);
   });
 
+  it("Given detail malformado, When listener vultus:meshes, Then diagnostico sin tocar WebGL ni blob:", () => {
+    // S5b (#193): el detail roto retorna antes de URLs y renderer; el visor
+    // conserva neutro 2D y canvas WebGL virgenes para el proximo reintento.
+    const src = readViewer();
+    const start = src.indexOf('window.addEventListener("vultus:meshes"');
+    const paint = src.indexOf("async function paintFace");
+    expect(start).toBeGreaterThan(-1);
+    expect(paint).toBeGreaterThan(start);
+    const listener = src.slice(start, paint);
+    expect(listener.includes("viewerInvalidDetailMessage")).toBe(true);
+    expect(listener.includes("new THREE.WebGLRenderer")).toBe(false);
+    expect(listener.includes("WebGLRenderer")).toBe(false);
+    expect(listener.indexOf("return;")).toBeLessThan(listener.indexOf("URL.createObjectURL"));
+  });
+
   it("Sin cambio de contrato zip-8 ni ZIP_MANIFEST", () => {
     const src = readViewer();
     expect(src.includes("ZIP_MANIFEST")).toBe(false);

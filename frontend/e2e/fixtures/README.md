@@ -33,6 +33,23 @@ Deuda checkpoint 2: las 10 parejas pose 0-30 con caras reales se congelan aquí
 solo tras revisión humana a ojo. No inventar caras ni declarar equivalencia
 forense sin esa revisión.
 
+## Meshes reales de producción (job bc741823, #193 VISOR)
+
+`real/mesh_a.glb` (745424 bytes) + `real/mesh_b.glb` (736940) +
+`real/pbr_a.png` (291991) + `real/pbr_b.png` (283507): bytes del job
+`bc741823-50ca-4ad4-920b-742edbce6f7a` que terminó `done` pero cuyo visor
+mostraba `GLB invalido` corto. Estructura idéntica al golden sintético
+(5023 verts, 2 primitivas `SkinPBR + EyePBR`, PNGs embebidos + PBR 512x512);
+la diferencia es peso (texturas foto-derivadas ~280KB vs albedos pineados
+~1KB). El spec `../viewer-errors.spec.ts` los lleva por la costura
+`vultus:meshes` hasta `ready`; el parse es sano y el fix fue mensaje, no bytes.
+
+- sha256: `mesh_a` `cb7407db...`, `mesh_b` `de2a3e5a...`,
+  `pbr_a` (= `uv_a` del job) `c4abc72c...`, `pbr_b` (= `uv_b`) `8ad285b9...`.
+  (`uv` y `pbr` comparten hash: duplicado documentado de piel en CONTEXT.)
+- Procedencia: operador, ocho piezas del job; aquí solo las 4 que el visor
+  consume. No regenerables sin el dataset de fotos.
+
 ## Par dorado real (deploy-real-models, congelado 2026-09-05)
 
 LFW es solo investigación: ningún JPEG entra a git. Manifiesto con ruta + hash:

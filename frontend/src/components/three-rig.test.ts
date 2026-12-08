@@ -269,7 +269,7 @@ describe("three-rig: estudio blanco 3 luces (seam publica ThreeViewer)", () => {
     if (!parsed2.ok) expect(parsed2.error.kind).toBe("InvalidIntensity");
   });
 
-  it("viewer detail readonly sin reasignacion y readDetail Result a invalid", () => {
+  it("viewer detail readonly sin reasignacion y readDetail Result a diagnostico sin zip", () => {
     const src = readViewer("ThreeViewer.astro");
     expect(src.includes("readonly meshA")).toBe(true);
     expect(src.includes("readonly meshB")).toBe(true);
@@ -277,7 +277,9 @@ describe("three-rig: estudio blanco 3 luces (seam publica ThreeViewer)", () => {
     expect(src.includes("value.pbrB =")).toBe(false);
     expect(src.includes("function readDetail(ev: Event): Result<ViewerDetail")).toBe(true);
     expect(src.includes("InvalidViewerDetail")).toBe(true);
-    expect(src.includes('viewerStatusMessage("invalid")')).toBe(true);
+    // S5b (#193): el detail roto ya no usa el corto generico que culpaba al zip.
+    expect(src.includes("setStatus(viewerInvalidDetailMessage")).toBe(true);
+    expect(src.includes('viewerStatusMessage("invalid")')).toBe(false);
   });
 
   it("checkContractHealth Result: JSON roto es InvalidHealthVersion, solo red es fail-open", () => {

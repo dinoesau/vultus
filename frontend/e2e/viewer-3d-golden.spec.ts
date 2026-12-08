@@ -90,15 +90,20 @@ function readFixture(name: string): Buffer {
   return readFileSync(`${FIXTURES}${name}`);
 }
 
-// Given compartido: boot real con neutro 2D corriendo (path que la repro E1
-// omitia). El poll sincroniza con la isla: si el canvas ya tiene 2D, el
-// listener de vultus:meshes ya esta adjunto y el dispatch no se pierde en frio.
+// Given compartido: boot real con neutro 2D corriendo (overlay dedicado
+// viewer-neutral-a, S4: viewer-3d-* es WebGL dedicado y nunca recibe 2D).
+// El poll sincroniza con la isla: si el overlay ya tiene 2D, el listener
+// de vultus:meshes ya esta adjunto y el dispatch no se pierde en frio.
+// PROHIBIDO pulsar viewer-3d-*: getContext("2d") clavaria el canvas y el
+// WebGLRenderer posterior fallaria ("different type") aunque el codigo
+// productivo sea correcto.
+// S5b (#193): selector corregido a viewer-neutral-a (antes envenenaba viewer-3d-a).
 async function expectNeutralBoot(page: Page): Promise<void> {
   await expect
     .poll(
       async () =>
         page.evaluate(() => {
-          const canvas = document.querySelector('[data-testid="viewer-3d-a"]');
+          const canvas = document.querySelector('[data-testid="viewer-neutral-a"]');
           if (!(canvas instanceof HTMLCanvasElement)) return "sin-canvas";
           return canvas.getContext("2d") === null ? "sin-2d" : "con-2d";
         }),

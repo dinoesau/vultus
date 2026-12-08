@@ -232,6 +232,44 @@ export function viewerCancelledMessage(): string {
   return viewerStatusMessage("cancelled");
 }
 
+/** Detail malformado del evento `vultus:meshes` (wiring, no bytes): que campo
+ *  fallo, que llego y con que gen. Nunca culpa al zip-8 (esta exonerado) ni
+ *  dice "GLB invalido": el GLB ni se llego a parsear. Total, nunca lanza. */
+export interface InvalidViewerDetail {
+  readonly field: string;
+  readonly received: string;
+  readonly gen: number | null;
+}
+
+export function describeReceivedKind(raw: unknown): string {
+  if (raw === null) return "null";
+  if (raw === undefined) return "undefined";
+  if (typeof raw === "string") return "string";
+  if (typeof raw === "number") return "number";
+  if (typeof raw === "boolean") return "boolean";
+  try {
+    if (typeof Symbol === "function" && typeof raw === "symbol") return "symbol";
+  } catch {
+    return "desconocido";
+  }
+  try {
+    if (Array.isArray(raw)) return "array";
+    if (typeof Blob !== "undefined" && raw instanceof Blob) return "Blob";
+    const t = typeof raw;
+    return t === "object" || t === "function" ? t : "desconocido";
+  } catch {
+    return "desconocido";
+  }
+}
+
+export function viewerInvalidDetailMessage(detail: InvalidViewerDetail): string {
+  const genLabel = detail.gen === null ? "sin gen" : `gen ${detail.gen}`;
+  return (
+    `evento de visor inválido (detail sin ${detail.field} Blob, ` +
+    `llegó ${detail.received}; ${genLabel}). El zip-8 está exonerado.`
+  );
+}
+
 /** Token de generacion del evento vultus:meshes: entero >= 0 o null. Total. */
 export function parseGenToken(raw: unknown): number | null {
   if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0) return null;

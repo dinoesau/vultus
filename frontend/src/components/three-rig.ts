@@ -27,9 +27,9 @@ export interface StudioLight {
 // Trio canonico: clave calida frontal, relleno lateral y recorte trasero.
 // Intensidades en (0, 3]: volumen visible sin quemar la piel.
 export const STUDIO_LIGHTS: readonly StudioLight[] = [
-  { kind: "key", colorHex: 0xffffff, intensity: 1.6, position: [2, 3, 4] },
-  { kind: "fill", colorHex: 0xfff2e6, intensity: 0.7, position: [-3, 1, 2] },
-  { kind: "rim", colorHex: 0xffffff, intensity: 0.9, position: [0, 2, -4] },
+  { kind: "key", colorHex: 0xffffff, intensity: 0.85, position: [2, 3, 4] },
+  { kind: "fill", colorHex: 0xfff2e6, intensity: 0.35, position: [-3, 1, 2] },
+  { kind: "rim", colorHex: 0xffffff, intensity: 0.45, position: [0, 2, -4] },
 ] as const;
 
 // Piel PBR real: solo albedo + rugosidad, sin emisivo ni metal invertido.
@@ -230,6 +230,44 @@ export function viewerWebglErrorMessage(
 /** Cancelacion por clear a mitad de carga: espejo del estado cancelled. */
 export function viewerCancelledMessage(): string {
   return viewerStatusMessage("cancelled");
+}
+
+/** Detail malformado del evento `vultus:meshes` (wiring, no bytes): que campo
+ *  fallo, que llego y con que gen. Nunca culpa al zip-8 (esta exonerado) ni
+ *  dice "GLB invalido": el GLB ni se llego a parsear. Total, nunca lanza. */
+export interface InvalidViewerDetail {
+  readonly field: string;
+  readonly received: string;
+  readonly gen: number | null;
+}
+
+export function describeReceivedKind(raw: unknown): string {
+  if (raw === null) return "null";
+  if (raw === undefined) return "undefined";
+  if (typeof raw === "string") return "string";
+  if (typeof raw === "number") return "number";
+  if (typeof raw === "boolean") return "boolean";
+  try {
+    if (typeof Symbol === "function" && typeof raw === "symbol") return "symbol";
+  } catch {
+    return "desconocido";
+  }
+  try {
+    if (Array.isArray(raw)) return "array";
+    if (typeof Blob !== "undefined" && raw instanceof Blob) return "Blob";
+    const t = typeof raw;
+    return t === "object" || t === "function" ? t : "desconocido";
+  } catch {
+    return "desconocido";
+  }
+}
+
+export function viewerInvalidDetailMessage(detail: InvalidViewerDetail): string {
+  const genLabel = detail.gen === null ? "sin gen" : `gen ${detail.gen}`;
+  return (
+    `evento de visor inválido (detail sin ${detail.field} Blob, ` +
+    `llegó ${detail.received}; ${genLabel}). El zip-8 está exonerado.`
+  );
 }
 
 /** Token de generacion del evento vultus:meshes: entero >= 0 o null. Total. */

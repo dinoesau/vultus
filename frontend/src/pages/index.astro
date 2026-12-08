@@ -552,6 +552,7 @@ const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
         HQ_RESULT_RETRY,
         POLL_INTERVAL_MS,
         QUALITY_HQ,
+        RESULT_FILES,
         RESULT_RETRY,
         contractVersionMessage,
         errorDetail,
@@ -569,9 +570,12 @@ const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
         tryExtractViewerBlobs,
       } from "../components/compare-client.ts";
       import type { HealthDotState, HealthVersionError, Result } from "../components/compare-client.ts";
+      import JSZip from "jszip";
       import {
+        DEMO_RESULT_PATHS,
         blobsToFiles,
         loadDemoBlobs,
+        loadDemoResult,
         DEMO_PATHS,
         demoLoadErrorMessage,
       } from "../components/demo-loader.ts";
@@ -721,8 +725,11 @@ const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
         return { ok: true, value: undefined };
       }
 
-      // Carga demo E1-E4: fetch del par -> Files -> inputs + previews.
-      // Reemplaza lo previo (E2) via updatePreview (revoca URLs viejas).
+      // Carga demo E1-E4 + resultado pre-ejecutado #193: fetch del par ->
+      // Files -> inputs + previews, luego resultado estático -> paneles UV +
+      // evento del visor. Reemplaza lo previo (E2) via updatePreview (revoca
+      // URLs viejas). Sin POST compare, sin WS, sin polling: la demo no crea
+      // job (Comparar queda para fotos propias).
       // Orden atómico: TODOS los nodos se verifican antes de mutar nada, así
       // un fallo no deja mitad demo / mitad usuario (P0-2).
       // Ante Err se pinta "Could not load demo. Try again" en #result-error
@@ -776,6 +783,65 @@ const apiUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
           clearDemoError();
           setStageText(
             "demo Obama A/B cargada — lista para Comparar. Fotos: Pete Souza (A dominio público · B CC-BY 3.0).",
+          );
+          // Resultado pre-ejecutado #193: estáticos demo-*, sin backend.
+          // Si falla, los previews/inputs ya puestos se conservan (la demo
+          // de imágenes sigue usable para Comparar) y solo se pinta el Err.
+          const result = await loadDemoResult(DEMO_RESULT_PATHS);
+          if (!result.ok) return fail(result.error);
+          // La demo toma el visor con gen propia creciente: los eventos de
+          // un job previo (o un job que llegue después) se ignoran por
+          // stale en ambas direcciones. stopLive + clear revocan lo anterior
+          // sin tocar los previews del intake.
+          stopLive();
+          clearResultOutputs();
+          const demoGen = ++gen;
+          uviShow("demo");
+          const R = result.value;
+          setImage('[data-testid="panel-uv-a"]', R.uvA);
+          setImage('[data-testid="panel-uv-b"]', R.uvB);
+          window.dispatchEvent(
+            new CustomEvent("vultus:meshes", {
+              detail: { meshA: R.meshA, meshB: R.meshB, pbrA: R.pbrA, pbrB: R.pbrB, gen: demoGen },
+            }),
+          );
+          // Zip local de la demo (mismo orden canónico zip-8) para la
+          // re-descarga sin servidor. Si falla, el ready sigue sin zip.
+          let demoZip: Blob | null = null;
+          try {
+            const zip = new JSZip();
+            zip.file(RESULT_FILES.uvA, R.uvA);
+            zip.file(RESULT_FILES.uvB, R.uvB);
+            zip.file(RESULT_FILES.meshA, R.meshA);
+            zip.file(RESULT_FILES.meshB, R.meshB);
+            zip.file(RESULT_FILES.pbrA, R.pbrA);
+            zip.file(RESULT_FILES.pbrB, R.pbrB);
+            zip.file(RESULT_FILES.renderA, R.renderA);
+            zip.file(RESULT_FILES.renderB, R.renderB);
+            demoZip = await zip.generateAsync({ type: "blob" });
+          } catch {
+            demoZip = null;
+          }
+          if (demoGen !== gen) return { ok: true, value: undefined };
+          if (demoZip) {
+            zipUrl = URL.createObjectURL(demoZip);
+            if (downloadEl) {
+              downloadEl.href = zipUrl;
+              downloadEl.download = "result-demo.zip";
+              downloadEl.textContent = "Descargar zip demo (result-demo.zip)";
+              downloadEl.hidden = false;
+            }
+            if (ctaDl instanceof HTMLAnchorElement) {
+              ctaDl.href = zipUrl;
+              ctaDl.textContent = "Descargar result-demo.zip";
+              ctaDl.setAttribute("download", "result-demo.zip");
+            }
+          }
+          if (ttlNoteEl) ttlNoteEl.textContent = "entrega local demo (sin TTL servidor)";
+          setJobLabel("demo pre-ejecutada · local");
+          setProgress(100);
+          setStageText(
+            "demo Obama A/B cargada + demo lista: resultado pre-ejecutado en local — UV 512 + meshes en visor (sin job, sin TTL).",
           );
           return { ok: true, value: undefined };
         } finally {

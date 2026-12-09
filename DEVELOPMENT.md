@@ -28,7 +28,7 @@ pytest backend/tests -q
 ```
 
 - `requirements-api.txt` (6 líneas, sin pinear): `httpx, Pillow, numpy, pytest, mypy, ruff` — compute/ML local + dev.
-- `requirements.txt` (35 líneas): GPU Modal (`fastapi`, `uvicorn`, `httpx==0.28.1`, `numpy==1.26.4`, `mediapipe==0.10.14`, torch vía cu126).
+- `requirements.txt` (35 líneas): GPU Modal (`fastapi`, `uvicorn`, `httpx==0.28.1`, `numpy==1.26.4`, `mediapipe==0.10.21`, torch vía cu126).
 - `requirements.lock` (2030 líneas, con hashes, `torch==2.13.0`) + `requirements-constraints.txt` (anchor para regen con `uv 0.12.19`).
 - `pyproject.toml`: `mypy strict = true`, `ruff target py310` (el piso Modal; sin esto ruff marca `UP036` en el bloque compat), `extend-select ["SLF"]`, ignores para `modal_app.py` (`BLE001,F401,TRY004,SLF001` — baseline preexistente) y `tests/*` (`SLF001` — white-box por diseño).
 

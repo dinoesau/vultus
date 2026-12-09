@@ -23,7 +23,7 @@ PyYAML==6.0.2
 yacs==0.1.8
 kornia==0.7.2
 face-alignment==1.4.1
-mediapipe==0.10.14
+mediapipe==0.10.21
 diffusers==0.38.0
 transformers==5.10.1
 accelerate==1.15.0

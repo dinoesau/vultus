@@ -6,6 +6,19 @@ import { DEMO_LOAD_ERROR_MESSAGE } from "../src/components/demo-loader.ts";
 const FRONT = process.env.FRONT_URL ?? "http://localhost:4321";
 const DEMO_BTN = "#btn-demo";
 
+// WebGL por software para el visor (mismos flags que viewer-3d-golden):
+// headless sin GPU debe llegar a ready igual que en real.
+test.use({
+  launchOptions: {
+    args: [
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--disable-dev-shm-usage",
+    ],
+  },
+});
+
 async function loadDemo(page: Page) {
   await page.goto(FRONT);
   await page.locator(DEMO_BTN).click();
@@ -219,4 +232,50 @@ test("E4 tras demo, Comparar envia 2 JPEG y abre job", async ({ page }) => {
     /job .*(cola|enviando|procesando|listo)/,
     { timeout: 15_000 },
   );
+});
+
+test("193 demo pre-ejecutada llega a ready sin POST compare", async ({ page }) => {
+  test.setTimeout(120_000);
+  const compareHits: string[] = [];
+  await page.route("**/v1/compare", async (route) => {
+    compareHits.push(route.request().url());
+    await route.abort();
+  });
+  await page.route(/^https?:\/\/(?!localhost|127\.0\.0\.1).*/, (route) => route.abort());
+
+  await page.goto(FRONT);
+  await page.locator(DEMO_BTN).click();
+
+  // Previews del par demo.
+  for (const id of ["preview-a", "preview-b"] as const) {
+    await expect(page.getByTestId(id)).toBeVisible({ timeout: 30_000 });
+  }
+  // Paneles UV canónicos pintados desde el resultado estático.
+  for (const id of ["panel-uv-a", "panel-uv-b"] as const) {
+    const img = page.getByTestId(id);
+    await expect(img).toBeVisible({ timeout: 30_000 });
+    await expect(img).toHaveAttribute("src", /^blob:/);
+  }
+  // Visor por la costura vultus:meshes: ready solo con GLBs parseados + PBR.
+  await expect(page.locator("#viewer-3d-status")).toContainText(/cara real lista/, {
+    timeout: 60_000,
+  });
+  // Stage demo-lista + progreso 100% + etiqueta local.
+  await expect(page.locator("#stage-text")).toContainText(/demo lista/);
+  await expect(page.locator("#pct")).toContainText(/100%/);
+  await expect(page.locator("#job-label")).toContainText(/demo pre-ejecutada/);
+  // Descargas locales por blob: (meshes del visor + zip generado en cliente).
+  for (const id of ["download-mesh-a", "download-mesh-b", "download-zip"] as const) {
+    const link = page.locator(`#${id}`);
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", /^blob:/);
+  }
+  // Cero llamadas al backend en todo el flujo demo.
+  expect(compareHits).toHaveLength(0);
+  // Canvas no vacíos y distintos (A vs B).
+  const shotA = await page.getByTestId("viewer-3d-a").screenshot();
+  const shotB = await page.getByTestId("viewer-3d-b").screenshot();
+  expect(shotA.length).toBeGreaterThan(1500);
+  expect(shotB.length).toBeGreaterThan(1500);
+  expect(shotA.equals(shotB)).toBe(false);
 });

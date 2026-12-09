@@ -14,11 +14,13 @@ import { readFileSync } from "node:fs";
 // 5. test headless clear mid-load -> cancelacion (ver e2e/viewer-errors.spec.ts)
 import {
   describeErrorCause,
+  describeReceivedKind,
   isStaleGen,
   parseGenToken,
   parseViewerStatus,
   viewerCancelledMessage,
   viewerErrorStatus,
+  viewerInvalidDetailMessage,
   viewerParseErrorMessage,
   viewerStatusMessage,
   viewerWebglErrorMessage,
@@ -134,6 +136,36 @@ describe("S5: vocabulario de error por fase (seam three-rig)", () => {
   });
 });
 
+describe("S5b (#193 VISOR): detail malformado con diagnostico sin culpar al zip", () => {
+  it("Given detail sin meshA Blob, When mensaje, Then campo + recibido + gen sin GLB invalido ni revisa-el-zip", () => {
+    const msg = viewerInvalidDetailMessage({ field: "meshA", received: "string", gen: 7 });
+    expect(msg).toMatch(/detail/);
+    expect(msg.includes("meshA")).toBe(true);
+    expect(msg.includes("string")).toBe(true);
+    expect(msg.includes("7")).toBe(true);
+    expect(msg.includes("GLB invalido")).toBe(false);
+    expect(msg.includes("revisa el zip")).toBe(false);
+  });
+
+  it("Given detail ausente y gen nula, When mensaje, Then dice sin-gen sin lanzar", () => {
+    const msg = viewerInvalidDetailMessage({ field: "detail", received: "null", gen: null });
+    expect(msg).toMatch(/detail/);
+    expect(msg.includes("GLB invalido")).toBe(false);
+    expect(msg.includes("revisa el zip")).toBe(false);
+  });
+
+  it("Given valor recibido arbitrario, When describo kind, Then string total sin lanzar", () => {
+    expect(describeReceivedKind("hola")).toBe("string");
+    expect(describeReceivedKind(undefined)).toBe("undefined");
+    expect(describeReceivedKind(null)).toBe("null");
+    expect(describeReceivedKind(7)).toBe("number");
+    expect(describeReceivedKind([])).toBe("array");
+    expect(describeReceivedKind(new Blob(["x"]))).toBe("Blob");
+    expect(() => describeReceivedKind(Symbol())).not.toThrow();
+    expect(describeReceivedKind(Symbol()).length).toBeGreaterThan(0);
+  });
+});
+
 describe("S5: cableado del visor (snapshots de fuente ThreeViewer + index)", () => {
   const viewerSrc = readFileSync(new URL("./ThreeViewer.astro", import.meta.url), "utf8");
   const indexSrc = readFileSync(new URL("../pages/index.astro", import.meta.url), "utf8");
@@ -161,5 +193,17 @@ describe("S5: cableado del visor (snapshots de fuente ThreeViewer + index)", () 
     expect(viewerSrc.includes("parseGenToken")).toBe(true);
     expect(viewerSrc.includes("isStaleGen")).toBe(true);
     expect(indexSrc.includes("detail: { meshA, meshB, pbrA, pbrB, gen: myGen }")).toBe(true);
+  });
+
+  it("Given detail malformado, When cableado, Then diagnostico sin culpar al zip y retorno antes de objectURL", () => {
+    // S5b (#193): el detail roto es wiring, no bytes: mensaje propio con
+    // campo + recibido + gen; el corto generico que culpaba al zip muere.
+    expect(viewerSrc.includes("viewerInvalidDetailMessage")).toBe(true);
+    expect(viewerSrc.includes("describeReceivedKind")).toBe(true);
+    expect(viewerSrc.includes('viewerStatusMessage("invalid")')).toBe(false);
+    const diagIdx = viewerSrc.indexOf("setStatus(viewerInvalidDetailMessage");
+    expect(diagIdx).toBeGreaterThan(-1);
+    // Sin URLs ni carga tras detail roto: retorno antes de blob: y loadGlbs.
+    expect(diagIdx).toBeLessThan(viewerSrc.indexOf("URL.createObjectURL"));
   });
 });

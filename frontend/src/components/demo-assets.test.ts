@@ -48,3 +48,66 @@ describe("demo-assets: lo que README.md afirma se cumple", () => {
     });
   }
 });
+
+// Resultado demo pre-ejecutado (#193): 8 piezas reales del assemble CPU
+// (build_personalized_glb) servidas como estáticos. Magic glTF v2 + total
+// exacto en GLBs, magic PNG + 512x512 en texturas/renders. Los sha son
+// identificadores de procedencia, no gates. Presupuesto total 4 MiB.
+const DEMO_RESULT_DIR = "../../public/demo/result-demo";
+const DEMO_RESULT_BUDGET_BYTES = 4 * 1024 * 1024;
+
+function pngDimensions(bytes: Uint8Array): { w: number; h: number } {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { w: view.getUint32(16), h: view.getUint32(20) };
+}
+
+describe("demo-assets: resultado demo pre-ejecutado #193", () => {
+  for (const name of [
+    "demo-uv-a.png",
+    "demo-uv-b.png",
+    "demo-pbr-a.png",
+    "demo-pbr-b.png",
+    "demo-render-a.png",
+    "demo-render-b.png",
+  ] as const) {
+    it(`${name} es PNG 512x512 dentro del presupuesto`, () => {
+      const raw = readFileSync(new URL(`${DEMO_RESULT_DIR}/${name}`, import.meta.url));
+      const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      expect(pngDimensions(bytes)).toEqual({ w: 512, h: 512 });
+      expect(raw.byteLength).toBeGreaterThan(0);
+      expect(raw.byteLength).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
+    });
+  }
+
+  for (const name of ["demo-mesh-a.glb", "demo-mesh-b.glb"] as const) {
+    it(`${name} es glTF v2 con total exacto`, () => {
+      const raw = readFileSync(new URL(`${DEMO_RESULT_DIR}/${name}`, import.meta.url));
+      const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+      expect([...bytes.subarray(0, 4)]).toEqual([0x67, 0x6c, 0x54, 0x46]);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      expect(view.getUint32(4, true)).toBe(2);
+      expect(view.getUint32(8, true)).toBe(raw.byteLength);
+      expect(raw.byteLength).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
+    });
+  }
+
+  it("el peso total no supera el presupuesto de 4 MiB", () => {
+    const names = [
+      "demo-uv-a.png",
+      "demo-uv-b.png",
+      "demo-mesh-a.glb",
+      "demo-mesh-b.glb",
+      "demo-pbr-a.png",
+      "demo-pbr-b.png",
+      "demo-render-a.png",
+      "demo-render-b.png",
+    ] as const;
+    let total = 0;
+    for (const name of names) {
+      total += readFileSync(new URL(`${DEMO_RESULT_DIR}/${name}`, import.meta.url)).byteLength;
+    }
+    expect(total).toBeGreaterThan(0);
+    expect(total).toBeLessThanOrEqual(DEMO_RESULT_BUDGET_BYTES);
+  });
+});
